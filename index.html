@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MeetaML — Understand when your AI model starts drifting</title>
+<meta name="description" content="MeetaML watches your production models for drift and tells you why, before your metrics do.">
+<meta name="theme-color" content="#0B0F14">
+<meta property="og:title" content="MeetaML — Understand when your AI model starts drifting">
+<meta property="og:description" content="Watches your production models for feature and prediction drift, tells you which feature moved and why.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%230B0F14'/%3E%3Cpath d='M2 13 L6 7 L10 10 L16 3' stroke='%234CE0B3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0B0F14;
+    --surface: #121821;
+    --surface-raised: #171F2A;
+    --text: #E8EDF2;
+    --muted: #7C8A99;
+    --muted-dim: #4A5563;
+    --accent: #4CE0B3;
+    --accent-dim: rgba(76, 224, 179, 0.14);
+    --alert: #F5A623;
+    --hairline: #212A36;
+    --radius: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; letter-spacing: -0.01em; }
+
+  .mono {
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.02em;
+  }
+
+  a { color: inherit; text-decoration: none; }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  .skip-link {
+    position: absolute;
+    top: -48px;
+    left: 16px;
+    background: var(--accent);
+    color: #06110D;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 10px 16px;
+    border-radius: 6px;
+    z-index: 200;
+    transition: top 0.2s ease;
+  }
+  .skip-link:focus {
+    top: 16px;
+  }
+
+  /* subtle scanline texture on the live hero card — reinforces "monitoring instrument" feel */
+  .hero-visual::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius);
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgba(76, 224, 179, 0.025) 0px,
+      rgba(76, 224, 179, 0.025) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    pointer-events: none;
+  }
+
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 32px;
+  }
+
+  @media (max-width: 480px) {
+    .wrap { padding: 0 20px; }
+  }
+
+  /* ---------- Nav ---------- */
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(11, 15, 20, 0.85);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  nav .wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 17px;
+  }
+  .logo-mark {
+    width: 18px; height: 18px;
+    position: relative;
+  }
+  .logo-mark svg { width: 100%; height: 100%; }
+  nav .links {
+    display: flex;
+    gap: 28px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  nav .links a:hover { color: var(--text); }
+  .nav-cta {
+    font-size: 13px;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 8px 16px;
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    color: var(--text);
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .nav-cta:hover { border-color: var(--accent); background: var(--accent-dim); }
+
+  @media (max-width: 720px) {
+    nav .links { display: none; }
+    nav .wrap { height: 58px; }
+  }
+  @media (max-width: 380px) {
+    .nav-cta { font-size: 12px; padding: 7px 12px; }
+  }
+
+  /* ---------- Hero ---------- */
+  .hero {
+    padding: 96px 0 80px;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 56px;
+    align-items: center;
+  }
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding: 56px 0 48px; gap: 40px; }
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-dim);
+    border: 1px solid rgba(76, 224, 179, 0.25);
+    padding: 5px 10px;
+    border-radius: 100px;
+    margin-bottom: 24px;
+  }
+  .eyebrow .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  .hero h1 {
+    font-size: clamp(34px, 4.6vw, 54px);
+    font-weight: 600;
+    line-height: 1.08;
+    margin-bottom: 22px;
+  }
+  .hero h1 em {
+    font-style: normal;
+    color: var(--accent);
+  }
+
+  .hero p.sub {
+    font-size: 17px;
+    color: var(--muted);
+    max-width: 46ch;
+    margin-bottom: 32px;
+  }
+
+  .cta-row {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #06110D;
+    font-weight: 600;
+    font-size: 14.5px;
+    padding: 13px 22px;
+    border-radius: 8px;
+    border: none;
+    display: inline-block;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(76, 224, 179, 0.25);
+  }
+  .btn-secondary {
+    color: var(--text);
+    font-size: 14.5px;
+    padding: 13px 8px;
+    border-bottom: 1px solid var(--hairline);
+    transition: border-color 0.15s ease;
+  }
+  .btn-secondary:hover { border-color: var(--text); }
+
+  .hero-note {
+    margin-top: 18px;
+    font-size: 13px;
+    color: var(--muted-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* ---------- Hero visual: live drift gauge ---------- */
+  .hero-visual {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 24px;
+    position: relative;
+  }
+  .hv-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .hv-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hv-status .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .drift-chart {
+    width: 100%;
+    height: 140px;
+    display: block;
+  }
+
+  .hv-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--hairline);
+    margin-top: 18px;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .hv-metric {
+    background: var(--surface-raised);
+    padding: 14px 12px;
+  }
+  .hv-metric .label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    color: var(--muted-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+  .hv-metric .value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 19px;
+    font-weight: 500;
+  }
+  .hv-metric .value.warn { color: var(--alert); }
+  .hv-metric .value.ok { color: var(--accent); }
+
+  /* ---------- Sections shared ---------- */
+  section { padding: 88px 0; border-top: 1px solid var(--hairline); }
+  .section-head { max-width: 620px; margin-bottom: 48px; }
+  .section-head .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    margin-bottom: 12px;
+    display: block;
+  }
+  .section-head h2 {
+    font-size: clamp(26px, 3vw, 36px);
+    font-weight: 600;
+    margin-bottom: 14px;
+    line-height: 1.15;
+  }
+  .section-head p {
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  /* ---------- Product view ---------- */
+  .product-shot {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    padding: 8px;
+    box-shadow: 0 40px 80px -30px rgba(0,0,0,0.6);
+  }
+  .product-shot-inner {
+    background: var(--bg);
+    border-radius: 8px;
+    border: 1px solid var(--hairline);
+    padding: 28px;
+  }
+  .ps-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .ps-topbar .model-name {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .ps-topbar .badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 100px;
+    background: rgba(245, 166, 35, 0.12);
+    color: var(--alert);
+    border: 1px solid rgba(245, 166, 35, 0.3);
+  }
+  .feature-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .fb-row {
+    display: grid;
+    grid-template-columns: 140px 1fr 56px;
+    align-items: center;
+    gap: 12px;
+  }
+  .fb-row .fname {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fb-track {
+    height: 8px;
+    background: var(--surface-raised);
+    border-radius: 100px;
+    overflow: hidden;
+    position: relative;
+  }
+  .fb-fill {
+    height: 100%;
+    border-radius: 100px;
+    background: var(--accent);
+    transition: width 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    width: 0;
+  }
+  .fb-fill.high { background: var(--alert); }
+  .fb-row .fval {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px;
+    color: var(--muted-dim);
+    text-align: right;
+  }
+
+  @media (max-width: 560px) {
+    .fb-row { grid-template-columns: 90px 1fr 44px; }
+  }
+
+  /* ---------- Pipeline ---------- */
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--hairline);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  @media (max-width: 760px) {
+    .pipeline { grid-template-columns: 1fr; }
+  }
+  .p-step {
+    background: var(--surface);
+    padding: 32px 28px;
+  }
+  .p-step .step-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    margin-bottom: 16px;
+  }
+  .p-step h3 {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+  .p-step p {
+    color: var(--muted);
+    font-size: 14.5px;
+  }
+
+  /* ---------- Feature grid ---------- */
+  .feature-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+  }
+  @media (max-width: 860px) {
+    .feature-grid { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 560px) {
+    .feature-grid { grid-template-columns: 1fr; }
+  }
+  .feature {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 24px;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .feature:hover {
+    border-color: rgba(76, 224, 179, 0.3);
+    transform: translateY(-2px);
+  }
+  .feature .ficon {
+    width: 32px; height: 32px;
+    margin-bottom: 16px;
+    color: var(--accent);
+  }
+  .feature h3 {
+    font-size: 15.5px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .feature p {
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  /* ---------- Honesty section ---------- */
+  .honest-box {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 36px;
+  }
+  .honest-box .tag { color: var(--muted); }
+  .honest-box p {
+    color: var(--text);
+    font-size: 16.5px;
+    line-height: 1.65;
+    max-width: 62ch;
+  }
+  .honest-box p + p { margin-top: 14px; }
+
+  /* ---------- CTA band ---------- */
+  .cta-band {
+    text-align: center;
+    padding: 96px 0;
+  }
+  .cta-band h2 {
+    font-size: clamp(28px, 3.6vw, 42px);
+    font-weight: 600;
+    margin-bottom: 16px;
+  }
+  .cta-band p {
+    color: var(--muted);
+    margin-bottom: 32px;
+    font-size: 16px;
+  }
+
+  /* ---------- Footer ---------- */
+  footer {
+    border-top: 1px solid var(--hairline);
+    padding: 32px 0;
+  }
+  footer .wrap {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  footer .fmono {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--muted-dim);
+  }
+
+  /* ---------- Reveal on scroll ---------- */
+  .reveal {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+  }
+  .reveal.in {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+  /* easter egg toast */
+  .egg-toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--surface-raised);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    padding: 12px 20px;
+    border-radius: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+    z-index: 100;
+  }
+  .egg-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<a href="#main" class="skip-link">Skip to content</a>
+
+<nav aria-label="Primary">
+  <div class="wrap">
+    <div class="logo">
+      <span class="logo-mark">
+        <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <path d="M2 13 L6 7 L10 10 L16 3" stroke="#4CE0B3" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      MeetaML
+    </div>
+    <div class="links">
+      <a href="#product">Product</a>
+      <a href="#how">How it works</a>
+      <a href="#honest">Why us</a>
+    </div>
+    <a href="#cta" class="nav-cta">Get early access</a>
+  </div>
+</nav>
+
+<header class="hero" id="main">
+  <div class="wrap" style="display:contents;">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>NOW WATCHING 3 MODELS · DEMO ACCOUNT</span>
+      <h1>Know when your model<br>starts <em>lying to you.</em></h1>
+      <p class="sub">MeetaML watches production models for feature and prediction drift, explains which input changed and why, and helps you catch issues before dashboards quietly go wrong.</p>
+      <div class="cta-row">
+        <a href="#cta" class="btn-primary">Get early access</a>
+        <a href="#how" class="btn-secondary">See how it detects drift →</a>
+      </div>
+      <p class="hero-note">// built by Meeta · B.Tech CSE (AI & ML) · data-driven problem solving</p>
+    </div>
+
+    <div class="hero-visual reveal">
+      <div class="hv-head">
+        <span>MODEL: student-success-v1</span>
+        <span class="hv-status"><span class="dot"></span>LIVE</span>
+      </div>
+      <svg class="drift-chart" viewBox="0 0 400 140" preserveAspectRatio="none" id="driftSvg">
+        <line x1="0" y1="46" x2="400" y2="46" stroke="#212A36" stroke-width="1" stroke-dasharray="4 4"/>
+        <text x="4" y="40" class="mono" font-size="9" fill="#4A5563">threshold</text>
+        <polyline id="driftLine" fill="none" stroke="#4CE0B3" stroke-width="2" points=""/>
+        <polyline id="driftFillLine" fill="url(#gradFill)" stroke="none" points=""/>
+        <defs>
+          <linearGradient id="gradFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#4CE0B3" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="#4CE0B3" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="hv-metrics">
+        <div class="hv-metric">
+          <div class="label">PSI score</div>
+          <div class="value warn" id="psiVal">0.31</div>
+        </div>
+        <div class="hv-metric">
+          <div class="label">Top mover</div>
+          <div class="value mono" style="font-size:14px;">study_hours</div>
+        </div>
+        <div class="hv-metric">
+          <div class="label">Alerts today</div>
+          <div class="value ok">2</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="product">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="tag">// THE PRODUCT</span>
+      <h2>Not a chart. An explanation.</h2>
+      <p>Most monitoring tools tell you a metric moved. MeetaML tells you which input feature is driving it, ranked by how much it's shifted from your training distribution — the same attribution logic you'd get from a SHAP pass, running continuously instead of once.</p>
+    </div>
+    <div class="product-shot reveal">
+      <div class="product-shot-inner">
+        <div class="ps-topbar">
+          <span class="model-name">student-success-v1 / feature drift — last 24h</span>
+          <span class="badge">2 features above threshold</span>
+        </div>
+        <div class="feature-bars" id="featureBars">
+          <div class="fb-row">
+            <span class="fname">study_hours</span>
+            <div class="fb-track"><div class="fb-fill high" data-w="87"></div></div>
+            <span class="fval">0.34</span>
+          </div>
+          <div class="fb-row">
+            <span class="fname">attendance_rate</span>
+            <div class="fb-track"><div class="fb-fill high" data-w="61"></div></div>
+            <span class="fval">0.24</span>
+          </div>
+          <div class="fb-row">
+            <span class="fname">assignment_score</span>
+            <div class="fb-track"><div class="fb-fill" data-w="38"></div></div>
+            <span class="fval">0.15</span>
+          </div>
+          <div class="fb-row">
+            <span class="fname">project_score</span>
+            <div class="fb-track"><div class="fb-fill" data-w="22"></div></div>
+            <span class="fval">0.09</span>
+          </div>
+          <div class="fb-row">
+            <span class="fname">practice_time</span>
+            <div class="fb-track"><div class="fb-fill" data-w="12"></div></div>
+            <span class="fval">0.05</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="tag">// HOW IT WORKS</span>
+      <h2>Three stages, running on a schedule you set.</h2>
+      <p>Model monitoring is a pipeline, not a single check — this is the order it actually runs in.</p>
+    </div>
+    <div class="pipeline reveal">
+      <div class="p-step">
+        <div class="step-num">01 / SAMPLE</div>
+        <h3>Pull a slice of live inputs</h3>
+        <p>MeetaML samples a rolling window of your model's real input traffic — no need to log every request, a statistically sound slice is enough.</p>
+      </div>
+      <div class="p-step">
+        <div class="step-num">02 / COMPARE</div>
+        <h3>Score against training distribution</h3>
+        <p>Each feature's live distribution is compared to its training baseline using population stability index and KL divergence, per feature.</p>
+      </div>
+      <div class="p-step">
+        <div class="step-num">03 / RANK & ALERT</div>
+        <h3>Attribute, rank, notify</h3>
+        <p>Features crossing your threshold are ranked by contribution to the shift, and the top movers ship straight to Slack or PagerDuty.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="tag">// UNDER THE HOOD</span>
+      <h2>Built for the failure modes that actually happen.</h2>
+    </div>
+    <div class="feature-grid reveal">
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3 8 4-16 3 8h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>Per-feature attribution</h3>
+        <p>See which input moved, not just that "the model" changed.</p>
+      </div>
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v4l3 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <h3>Scheduled, not manual</h3>
+        <p>Runs on a cron you control — hourly for high-traffic models, daily for slower ones.</p>
+      </div>
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <h3>Threshold, your call</h3>
+        <p>Set your own PSI cutoff per model. We don't pretend one number fits every use case.</p>
+      </div>
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 4h16v12H4z" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <h3>Works with what you have</h3>
+        <p>Point it at a prediction log table or a batch export. No SDK rewrite required.</p>
+      </div>
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <h3>Alert fatigue, minimized</h3>
+        <p>Alerts group by root cause, so one upstream change doesn't page you five times.</p>
+      </div>
+      <div class="feature">
+        <svg class="ficon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M3 9h18" stroke="currentColor" stroke-width="1.6"/></svg>
+        <h3>History you can query</h3>
+        <p>Every drift score is stored, so "when did this start" has an actual answer.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="honest">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="tag">// WHY US</span>
+      <h2>Built around my ML journey.</h2>
+    </div>
+    <div class="honest-box reveal">
+      <p>MeetaML is a student-built project reflecting my interest in machine learning, data analysis, and building intelligent systems with real-world value. I have kept the page honest instead of adding fake customer logos or made-up numbers.</p>
+      <p>What I do have is a detection approach that's a straightforward, well-understood statistical method (PSI + per-feature ranking), not a black box, and a demo running on synthetic traffic so the interface communicates the ML idea clearly without pretending the numbers come from a production system.</p>
+      <p>The goal is simple: show useful ML engineering work honestly, with explanations that can be defended technically.</p>
+    </div>
+  </div>
+</section>
+
+<section id="cta" class="cta-band">
+  <div class="wrap">
+    <h2 class="reveal">Build ML systems you can actually understand.</h2>
+    <p class="reveal">Explore a practical ML monitoring concept built around data, explainability, and real engineering decisions.</p>
+    <button type="button" id="ctaBtn" class="btn-primary reveal">Explore the project</button>
+    <p id="ctaConfirm" class="hero-note" style="margin-top:14px; opacity:0; transition:opacity 0.3s ease;">✓ Thanks for checking out MeetaML.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span class="fmono">meetaml © 2026</span>
+    <span class="fmono">built with Python, ML & data-driven problem solving</span>
+  </div>
+</footer>
+
+<div class="egg-toast" id="eggToast">↑↑↓↓←→←→BA — MeetaML diagnostic mode enabled.</div>
+
+<script>
+  // ---- Scroll reveal ----
+  const revealEls = document.querySelectorAll('.reveal');
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('in');
+        io.unobserve(e.target);
+      }
+    });
+  }, { threshold: 0.15 });
+  revealEls.forEach(el => io.observe(el));
+
+  // ---- Feature bar fill animation (hero product shot) ----
+  const bars = document.querySelectorAll('.fb-fill');
+  const barObserver = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        bars.forEach(b => { b.style.width = b.dataset.w + '%'; });
+        barObserver.disconnect();
+      }
+    });
+  }, { threshold: 0.3 });
+  const featureBarsEl = document.getElementById('featureBars');
+  if (featureBarsEl) barObserver.observe(featureBarsEl);
+
+  // ---- Live-feeling drift sparkline in hero ----
+  const driftLine = document.getElementById('driftLine');
+  const driftFillLine = document.getElementById('driftFillLine');
+  const psiVal = document.getElementById('psiVal');
+  const W = 400, H = 140, N = 24;
+  let data = Array.from({length: N}, (_, i) => 20 + Math.sin(i / 3) * 6 + Math.random() * 6);
+
+  function render() {
+    const step = W / (N - 1);
+    const pts = data.map((v, i) => `${i * step},${H - v}`).join(' ');
+    driftLine.setAttribute('points', pts);
+    driftFillLine.setAttribute('points', `0,${H} ${pts} ${W},${H}`);
+  }
+  render();
+
+  let tick = 0;
+  setInterval(() => {
+    tick++;
+    data.shift();
+    // gentle upward drift trend with noise, occasionally spikes past threshold
+    const trend = 30 + Math.sin(tick / 8) * 10;
+    const spike = (tick % 17 === 0) ? 18 : 0;
+    const next = Math.max(6, Math.min(H - 10, trend + spike + (Math.random() - 0.5) * 8));
+    data.push(next);
+    render();
+    const psi = (0.12 + (next / H) * 0.35).toFixed(2);
+    psiVal.textContent = psi;
+    psiVal.className = 'value ' + (parseFloat(psi) > 0.25 ? 'warn' : 'ok');
+  }, 1400);
+
+  // ---- CTA confirmation (in-page, no fake backend claim) ----
+  const ctaBtn = document.getElementById('ctaBtn');
+  const ctaConfirm = document.getElementById('ctaConfirm');
+  if (ctaBtn) {
+    ctaBtn.addEventListener('click', () => {
+      ctaBtn.textContent = 'Project viewed ✓';
+      ctaBtn.disabled = true;
+      ctaBtn.style.opacity = '0.7';
+      ctaBtn.style.cursor = 'default';
+      ctaConfirm.style.opacity = '1';
+    });
+  }
+
+  // ---- Easter egg: Konami code ----
+  const seq = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
+  let pos = 0;
+  window.addEventListener('keydown', (e) => {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === seq[pos]) {
+      pos++;
+      if (pos === seq.length) {
+        const toast = document.getElementById('eggToast');
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 3800);
+        pos = 0;
+      }
+    } else {
+      pos = (key === seq[0]) ? 1 : 0;
+    }
+  });
+</script>
+
+</body>
+</html>
